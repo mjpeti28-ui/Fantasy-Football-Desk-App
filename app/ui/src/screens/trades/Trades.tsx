@@ -58,15 +58,15 @@ function Roster({ rows, picked, onToggle, title, side, colors, flags }: { rows: 
     <section className={`roster ${side}`}>
       <h5>{title}</h5>
       <div className="rlist">
-        {rows.filter((r) => !r.ir).map((r) => {
+        {rows.map((r) => {
           const pal = tilePalette(r.team ?? null, colors, dk), on = picked.includes(r.id);
           const st = pal ? { ["--tbg" as string]: pal.bg, ["--thi" as string]: pal.hi, ["--tlo" as string]: pal.lo, ["--tac" as string]: pal.accent } : {};
           return (
-            <button key={r.id} type="button" className={`trow ${pal ? "team" : ""} ${on ? "on" : ""}`} style={st} onClick={(e) => { if (e.metaKey && r.pos !== "K" && r.pos !== "DST") compare(r.id); else onToggle(r.id); }} onDoubleClick={() => open(r.id, rows.filter((x) => !x.ir).map((x) => x.id))} aria-pressed={on}
+            <button key={r.id} type="button" className={`trow ${pal ? "team" : ""} ${on ? "on" : ""}`} style={st} onClick={(e) => { if (e.metaKey && r.pos !== "K" && r.pos !== "DST") compare(r.id); else onToggle(r.id); }} onDoubleClick={() => open(r.id, rows.map((x) => x.id))} aria-pressed={on}
               title={`${r.name}: ${f1(r.est_ppg)} ppg rest of season, plays ${pct(r.avail)}`}>
               <span className="fw"><Face p={{ headshot: r.headshot, pos: r.pos, name: r.name }} className="round" />
                 {(() => { const fl = rowFlag(flags?.get(r.id)); return fl ? <i className={`tfb ${fl.tone} ${fl.label}`} title={`${fl.short}: ${fl.text}`} aria-label={fl.short}>{fl.tone === "up" ? "↑" : "↓"}</i> : null; })()}</span>
-              <span className="nm" title={r.name}>{tightName(r.name)}</span>
+              <span className="nm" title={r.name}>{tightName(r.name)}{r.ir ? " · IR" : ""}</span>
               <i className={`pchip ${r.pos === "WR" ? "wr" : ""}`} style={{ background: POS_VAR[r.pos] }}>{r.pos === "DST" ? "D/ST" : r.pos}</i>
               <span className="v num">{f1(r.est_ppg)}</span>
               <span className="mk" aria-hidden="true">{on ? (side === "me" ? "→" : "←") : "+"}</span>
