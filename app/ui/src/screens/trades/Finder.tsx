@@ -34,7 +34,7 @@ export function Finder({ me, teams, live, engineUp, setDeal }: { me: number; tea
     const t = window.setInterval(() => tradeApi.finder().then(setSt, () => undefined), 2000);
     return () => window.clearInterval(t);
   }, [st?.state]);
-  const mine = (live?.rosters[String(me)] ?? []).filter((r) => POS.includes(r.pos) && !r.ir);
+  const mine = (live?.rosters[String(me)] ?? []).filter((r) => POS.includes(r.pos));  // IR-slot players are tradeable too
   const others = teams.filter((t) => t.id !== me);
   const name = (t: number) => teams.find((x) => x.id === t)?.name ?? `Team ${t}`;
   const theirs = others.flatMap((t) => (live?.rosters[String(t.id)] ?? []).filter((r) => POS.includes(r.pos)).map((r) => ({ ...r, owner: t.id })))
@@ -71,7 +71,7 @@ export function Finder({ me, teams, live, engineUp, setDeal }: { me: number; tea
           <label>You'd trade away <small>click a player: open → <b className="lg-must">must go</b> → <s>untouchable</s></small></label>
           <div className="chips">{mine.map((r) => (
             <button key={r.id} type="button" className={`ch ${mode(r.id)}`} onClick={() => cycle(r.id)} title={`${r.name} (${r.pos}): ${mode(r.id) === "must" ? "every deal includes him" : mode(r.id) === "keep" ? "never traded" : "may be traded"}`}>
-              <i className="pd" style={{ background: POS_VAR[r.pos] }} />{tightName(r.name, 14)}</button>))}</div>
+              <i className="pd" style={{ background: POS_VAR[r.pos] }} />{tightName(r.name, 14)}{r.ir ? " · IR" : ""}</button>))}</div>
         </div>
         <div className="f-row">
           <div className="fg"><label>You want</label>
