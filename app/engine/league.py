@@ -32,6 +32,11 @@ def _ctx():
         return _cache["ctx"]
 
 
+def _ratio_stamp() -> float:
+    """Ratio-file mtime: part of the saved-odds keys, so a refit spread recomputes the odds."""
+    return d.RATIOS.stat().st_mtime if d.RATIOS.exists() else 0.0
+
+
 def _ratios():
     if "ratios" not in _cache:
         import season_sim as ss
@@ -171,7 +176,7 @@ def base(sims: int = 2000) -> Dict[int, dict]:
         if key not in _cache:
             # Same draws (fixed seed) on the same inputs give the same answer, so a saved run with
             # this exact key is reused across app launches.
-            dk = ("league-base", "seed-by-record", sims, SEED, d.load().week, d.ages_key())
+            dk = ("league-base", "seed-by-record", sims, SEED, d.load().week, d.ages_key(), _ratio_stamp())
             hit = store.get(f"league_base_{sims}", dk)
             if hit is not None:
                 res, ex = hit[0]
@@ -221,7 +226,7 @@ def leverage(sims: int = 2000) -> Dict[int, float]:
     playoffs only, on the same draws. Locked-in teams land near 0 (clamped to LEVERAGE_FLOOR);
     bubble teams ~.2-.4, since their regular-season points buy a playoff spot."""
     b = base(sims)
-    dk = ("league-leverage", "seed-by-record", sims, SEED, LEVERAGE_BONUS, d.load().week, d.ages_key())
+    dk = ("league-leverage", "seed-by-record", sims, SEED, LEVERAGE_BONUS, d.load().week, d.ages_key(), _ratio_stamp())
     hit = store.get(f"league_leverage_{sims}", dk)
     if hit is not None:
         return {int(t): x for t, x in hit[0].items()}
