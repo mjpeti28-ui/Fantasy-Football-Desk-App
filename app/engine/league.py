@@ -245,6 +245,8 @@ def rosters() -> Dict[int, List[dict]]:
     ctx = _ctx()
     t = ctx.tbl
     nfl = _pro_team(d.load())
+    r_now = ctx.season.roster_at(ctx.week)
+    pending = set(r_now.loc[r_now["pending_trade"] == True, "espn_id"].astype(int)) if "pending_trade" in r_now else set()  # noqa: E712
     out = {}
     for team, ids in ctx.rosters.items():
         rows = []
@@ -254,7 +256,7 @@ def rosters() -> Dict[int, List[dict]]:
                          "est_ppg": round(float(r["est_ppg"]), 2) if r["est_ppg"] == r["est_ppg"] else None,
                          "avail": round(float(r["avail"]), 3) if r["avail"] == r["avail"] else None,
                          "status": str(r.get("status", "")), "ir": int(i) in ctx.ir_slot,
-                         "team": nfl.get(int(i)),
+                         "pending": int(i) in pending, "team": nfl.get(int(i)),
                          "headshot": headshot(int(i), str(r["position"]), nfl.get(int(i)))})
         rows.sort(key=lambda z: -(z["est_ppg"] or 0))
         out[int(team)] = rows

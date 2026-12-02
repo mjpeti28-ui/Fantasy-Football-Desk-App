@@ -116,6 +116,22 @@ def archive_ahead_projections(season: int, week: int, last: int = 18) -> Path:
     return path
 
 
+def pending_trade_moves(transactions) -> Dict[int, tuple]:
+    """Accepted trades ESPN hasn't processed yet (a PENDING proposal the other team accepted,
+    not declined or vetoed): {espn_id: (from_team, to_team)}. ESPN holds these a day or two
+    before moving the players; Desk shows them as already done, marked pending."""
+    tx = transactions or []
+    accepted = {t.get("relatedTransactionId") for t in tx if t.get("type") == "TRADE_ACCEPT"}
+    killed = {t.get("relatedTransactionId") for t in tx if t.get("type") in ("TRADE_DECLINE", "TRADE_VETO")}
+    moves = {}
+    for t in tx:
+        if t.get("type") == "TRADE_PROPOSAL" and t.get("status") == "PENDING" and t.get("id") in accepted - killed:
+            for it in t.get("items", []):
+                if it.get("type") == "TRADE":
+                    moves[int(it["playerId"])] = (it.get("fromTeamId"), it.get("toTeamId"))
+    return moves
+
+
 def fetch_league(season: int, last_week: int = 17) -> Dict[str, pd.DataFrame]:
     c = _client(season)
     rosters, sched, trades = [], {}, []
@@ -136,7 +152,12 @@ def fetch_league(season: int, last_week: int = 17) -> Dict[str, pd.DataFrame]:
                                 "position": POS.get(pl.get("defaultPositionId")),
                                 "lineup_slot_id": en.get("lineupSlotId"),
                                 "lineup_slot": SLOT_NAMES.get(en.get("lineupSlotId")),
-                                "injury_status": pl.get("injuryStatus")})
+                                "injury_status": pl.get("injuryStatus"), "pending_trade": False})
+        if w == current:  # apply accepted-but-unprocessed trades to the live week
+            moves = pending_trade_moves(p.get("transactions"))
+            for r in rosters:
+                if r["week"] == w and r["espn_id"] in moves and r["team_id"] == moves[r["espn_id"]][0]:
+                    r.update(team_id=moves[r["espn_id"]][1], lineup_slot_id=20, lineup_slot="BE", pending_trade=True)
         for m in p.get("schedule", []):
             for side in ("home", "away"):
                 s = m.get(side)
