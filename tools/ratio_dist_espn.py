@@ -5,6 +5,9 @@ history/backtest/multi/ratio_dist.json, measured against our own forecast and in
 applied to ESPN's sharper number it covered ~93% inside its "80%" range (2021-25 and 2026 alike).
 This spread is measured against ESPN's number, on rostered, non-IR players who played (the screens flag
 players who are out separately), and covers 78-82% leave-one-season-out and 79% in 2026 weeks 1-5.
+Bucketed by ESPN's projection (quintiles, 2026-12-02): pooled, the "80%" range covered 71-76% for low projections and
+88-92% for high ones; bucketed it covers 79-83% at every level (LOSO 2021-25), and 2026 wks 3-12 81/77/77% low/mid/high
+(pooled: 76/79/86%). Pregame team win odds LOSO Brier .2173 -> .2167.
 
     python tools/ratio_dist_espn.py   ->   history/backtest/multi/ratio_dist_espn.json
 """
@@ -30,7 +33,11 @@ def rows(y: int) -> pd.DataFrame:
 
 
 if __name__ == "__main__":
+    import sys
+    sys.path.insert(0, str(ROOT))
+    import season_sim as ss  # bucket by projection level: the spread shrinks as ESPN's number grows
+
     H = pd.concat([rows(y) for y in range(2021, 2026)])
-    out = {p: [round(float(x), 4) for x in (H[H["position"] == p]["points"] / H[H["position"] == p]["espn_proj"]).sort_values()] for p in POS}
-    OUT.write_text(json.dumps(out))
-    print(OUT, {p: len(v) for p, v in out.items()})
+    out = ss.bucketize({p: list(zip(H[H["position"] == p]["espn_proj"], H[H["position"] == p]["points"] / H[H["position"] == p]["espn_proj"])) for p in POS})
+    OUT.write_text(json.dumps(ss.dump_ratios(out)))
+    print(OUT, {p: (v["edges"], [len(b) for b in v["buckets"]]) for p, v in out.items()})

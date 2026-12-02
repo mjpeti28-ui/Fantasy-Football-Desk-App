@@ -47,7 +47,7 @@ class Inputs:
     nfl_sched: pd.DataFrame        # nflverse schedule for the season
     league_sched: pd.DataFrame     # fantasy matchups (schedule.csv)
     ids: pd.DataFrame              # nflverse id map
-    ratios: Dict[str, np.ndarray]
+    ratios: Dict[str, dict]          # season_sim.load_ratios format: per-position spreads by forecast level
     ages: Dict[str, Optional[float]] = field(default_factory=dict)
 
     def team_name(self, team_id: int) -> str:
@@ -75,9 +75,10 @@ def load(season: int = 2026) -> Inputs:
     played_weeks = set(int(w) for w in tw["week"].unique())
     week = latest if latest not in played_weeks else max(played_weeks) + 1
     nfl = pd.read_csv(NFLVERSE / "schedules.csv")
-    ratios = {k: np.asarray(v_, float) for k, v_ in json.loads(RATIOS.read_text()).items()} if RATIOS.exists() else {}
+    import season_sim as ss  # ratio files: {pos: {edges, buckets}} by forecast level (old flat lists still load)
+    ratios = ss.load_ratios(json.loads(RATIOS.read_text())) if RATIOS.exists() else {}
     if RATIOS_ESPN.exists():
-        ratios.update({k: np.asarray(v_, float) for k, v_ in json.loads(RATIOS_ESPN.read_text()).items()})
+        ratios.update(ss.load_ratios(json.loads(RATIOS_ESPN.read_text())))
     ages = {
         "rosters": _mtime(a / "rosters_by_week.csv"),
         "espn_proj": _mtime(a / "espn_weekly_proj.csv"),

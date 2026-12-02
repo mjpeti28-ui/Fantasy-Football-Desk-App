@@ -35,12 +35,12 @@ def ratios():
     import numpy as np
 
     if RATIOS.exists():
-        return {k: np.array(x) for k, x in json.loads(RATIOS.read_text()).items()}
+        return ss.load_ratios(json.loads(RATIOS.read_text()))
     from backtest import multi_season as ms
 
     rows = pd.read_csv(REPO_ROOT / "history" / "backtest" / "multi" / "player_rows.csv")
     r = ss.fit_ratio_dist(ms.SEASONS, lambda yr: ms.fit_params(rows[rows["season"] != yr]))
-    RATIOS.write_text(json.dumps({k: [round(float(x), 4) for x in v] for k, v in r.items()}))
+    RATIOS.write_text(json.dumps(ss.dump_ratios(r)))
     return r
 
 

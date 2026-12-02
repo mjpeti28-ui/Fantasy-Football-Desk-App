@@ -34,8 +34,8 @@ def _ctx():
 
 def _ratios():
     if "ratios" not in _cache:
-        r = json.loads(d.RATIOS.read_text())
-        _cache["ratios"] = {k: np.asarray(v, float) for k, v in r.items()}
+        import season_sim as ss
+        _cache["ratios"] = ss.load_ratios(json.loads(d.RATIOS.read_text()))
     return _cache["ratios"]
 
 
@@ -77,7 +77,7 @@ def simulate_crn(out: Dict[int, Optional[int]], sims: int, extras: Optional[dict
     rng = np.random.default_rng(SEED)
     U_play = rng.random((sims, len(weeks), len(players)), dtype=np.float32)
     U_ratio = rng.random((sims, len(weeks), len(players)), dtype=np.float32)
-    rs_by_pos = {p: np.asarray(r) for p, r in ratios.items()}
+    pool = {i: ss.ratio_pool(ratios, pos[i], est[i]) for i in players}  # spread for his position and forecast level
 
     counts = {t: {"seed1": 0, "top2": 0, "playoffs": 0, "title": 0, "reg_pts": 0.0, "reg_wins": 0.0} for t in teams}
     # extras for the League analysis: rank distribution, mean points by week, starter points by
@@ -106,7 +106,7 @@ def simulate_crn(out: Dict[int, Optional[int]], sims: int, extras: Optional[dict
                     if reg:
                         stream_ct[tix[t], POS.index(pos[i])] += 1
                 else:
-                    r = rs_by_pos.get(pos[i])
+                    r = pool[i]
                     pts = est[i] * (float(r[int(ur[col[i]] * len(r))]) if r is not None and len(r) else 1.0)
                 if reg:
                     pos_pts[tix[t], POS.index(pos[i])] += pts

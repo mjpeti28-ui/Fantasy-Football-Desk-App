@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from . import analytics, data as d, views
+from .views import q_for
 
 POS = ("QB", "RB", "WR", "TE")
 BACK_EXPECT = {"WR": -1.34, "QB": -1.49, "RB": -0.66, "TE": 0.0}  # pff/creative.md E10, 2021-25 vs ESPN
@@ -68,11 +69,11 @@ def _rows(inp: d.Inputs, done: int) -> pd.DataFrame:
 
 
 def _range_boom(D: pd.DataFrame, rq: dict) -> tuple[dict, dict]:
-    qs = np.linspace(0.01, 0.99, len(next(iter(rq.values()))))
+    qs = np.linspace(0.01, 0.99, len(next(v for k, v in rq.items() if "|" not in k)))
     lo_i, hi_i = int(np.argmin(abs(qs - 0.10))), int(np.argmin(abs(qs - 0.90)))
     inside, p15, p20 = [], [], []
     for r in D.itertuples():
-        g = np.asarray(rq[r.pos]) * r.proj
+        g = np.asarray(q_for(rq, r.pos, r.proj)) * r.proj
         inside.append(g[lo_i] <= r.pts <= g[hi_i])
         p15.append(float((g >= 15).mean()))
         p20.append(float((g >= 20).mean()))
@@ -91,8 +92,8 @@ def _range_boom(D: pd.DataFrame, rq: dict) -> tuple[dict, dict]:
 
 
 def _p_beats(a: float, pa: str, b: float, pb: str, rq: dict) -> float:
-    x = np.asarray(rq[pa]) * a
-    y = np.asarray(rq[pb]) * b
+    x = np.asarray(q_for(rq, pa, a)) * a
+    y = np.asarray(q_for(rq, pb, b)) * b
     return float((x[:, None] > y[None, :]).mean() + 0.5 * (x[:, None] == y[None, :]).mean())
 
 
