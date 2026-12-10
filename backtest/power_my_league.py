@@ -59,6 +59,15 @@ def sigmoid(x):
 
 # ---------------- A: smoothing on Sleeper ----------------
 
+def player_value(Ps, p, w, n=3):
+    """Next-week projection smoothed over the player's last n positive projections (0 stays 0: out)."""
+    v = Ps[w][p][0]
+    if v <= 0:
+        return 0.0
+    xs = [Ps[k][p][0] for k in range(w, 0, -1) if p in Ps[k] and Ps[k][p][0] > 0][:n]
+    return float(np.mean(xs))
+
+
 def exp_a(L):
     seasons = list(sc.SEASONS)
     P = {s: {w: se.load("projections", s, w) for w in range(1, 18)} for s in seasons}
@@ -79,16 +88,23 @@ def exp_a(L):
         rids = sorted(e["roster_id"] for e in mu[1])
         Sc = np.array([[next(sum(S[s][w].get(p, (0, 0))[0] for p in e["starters"] or [] if p not in ("0", None))
                              for e in mu[w] if e["roster_id"] == r) for r in rids] for w in range(1, reg_end + 1)])
-        st = {}
+        st, stp = {}, {}
         for w in range(1, reg_end - 1):
             roster = {e["roster_id"]: e["players"] or [] for e in mu[w]}
             V = {**info[s][w]["projmean"], **{p: v for p, (v, _) in P[s][w + 1].items()}}
             st[w] = np.array([se.lineup(roster[r], V, slots)[0] for r in rids])
+            Vp = {**info[s][w]["projmean"], **{p: player_value(P[s], p, w + 1) for p in P[s][w + 1]}}
+            stp[w] = np.array([se.lineup(roster[r], Vp, slots)[0] for r in rids])
         prev = {}
         for W in range(3, reg_end - 1):
             pf, ros = Sc[:W].mean(0), Sc[W:].mean(0)
-            for k in (1, 2, 3):
-                sm = np.mean([st[W - j] for j in range(k)], 0)
+            for k in (1, 2, 3, "p", "p2"):
+                if k == "p":  # player-level smoothing, current roster, no team average
+                    sm = stp[W]
+                elif k == "p2":
+                    sm = np.mean([stp[W - j] for j in range(2)], 0)
+                else:
+                    sm = np.mean([st[W - j] for j in range(k)], 0)
                 bl = a_for(W) * zs(sm) + (1 - a_for(W)) * zs(pf)
                 for name, x in (("strength", sm), ("blend", bl)):
                     rk = rankdata(-x)
@@ -104,10 +120,11 @@ def exp_a(L):
                         acc["top3", name, k].append(len(set(np.argsort(-x)[:3]) & set(np.argsort(-ros)[:3])) / 3)
     L += ["## A. Strength smoothing (clean Sleeper set, n=%d leagues)\n" % len(clean),
           "Smoothed strength at week W = mean of leak-free strength from weeks W-k+1..W (each week's own roster).\n",
+          "k=p: each player valued at the mean of his last 3 positive projections (0 if projected 0 next week), current roster, no team average.\n",
           "| version | Spearman | pairwise | top-3 | weekly churn |", "|---|---|---|---|---|"]
     best = max((1, 2, 3), key=lambda k: np.mean(acc["spearman", "blend", k]))
     for name in ("strength", "blend"):
-        for k in (1, 2, 3):
+        for k in (1, 2, 3, "p", "p2"):
             L.append(f"| {name} k={k} | {ci(acc['spearman', name, k])} | {np.mean(acc['pairwise', name, k]):.3f} | "
                      f"{np.mean(acc['top3', name, k]):.3f} | {np.mean(acc['churn', name, k]):.2f} |")
     L.append(f"\nBest blend by Spearman: k={best}. Used for ESPN below.\n")

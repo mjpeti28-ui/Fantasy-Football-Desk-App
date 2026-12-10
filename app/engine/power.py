@@ -22,7 +22,7 @@ LOGIT_B = 0.074       # P(A finishes ahead ROS) = 1/(1+exp(-b*gap)); fits 60/70/
 P_CAP = 0.70          # shown as "70%+": beyond ~11 pts/wk this league ran less sure than the curve (2021-25)
 GOOD_TRADE = 2.6      # pts/wk, Sleeper median of the winning side of a trade
 BONUS = 5.0           # pts/wk added in the sim for "what +1 pt/wk buys" (scaled back to 1)
-SMOOTH = 3            # weeks of strength averaged (same accuracy, about 35% less churn than 1 week)
+PLAYER_SMOOTH = 3     # each player's value = mean of his last 3 positive projections (matchup noise out, trades in at once)
 OVER_SHRINK = 0.4     # share of over/under-vs-projection kept in the scoring term (Sleeper raw-pts LOSO fit .35-.49)
 
 NOTES = {
@@ -85,8 +85,13 @@ def _values(inp: d.Inputs, week: int) -> Dict[int, float]:
     v = {int(i): float(x) for i, x in mean.items()}
     lp = inp.ledger_players
     on_bye = set(lp.loc[lp["bye"] == week, "espn_id"].astype(int)) if "bye" in lp else set()
-    v.update({int(i): float(x) for i, x in zip(pj[pj["week"] == week]["espn_id"], pj[pj["week"] == week]["espn_proj"])
-              if int(i) not in on_bye or int(i) not in v})  # a bye keeps the mean so far, not ESPN's 0
+    nxt = {int(i): float(x) for i, x in zip(pj[pj["week"] == week]["espn_id"], pj[pj["week"] == week]["espn_proj"])
+           if int(i) not in on_bye or int(i) not in v}  # a bye keeps the mean so far, not ESPN's 0
+    # one matchup shouldn't move a player's value: average his last PLAYER_SMOOTH positive projections
+    # (bye weeks are zeros, so skipped). Projected 0 next week = out, which stays 0.
+    pos = pj[(pj["week"] <= week) & (pj["espn_proj"] > 0) & pj["espn_id"].isin(list(nxt))].sort_values("week")
+    recent = pos.groupby("espn_id")["espn_proj"].apply(lambda x: x.tail(PLAYER_SMOOTH).mean())
+    v.update({i: (float(recent.get(i, x)) if x > 0 else 0.0) for i, x in nxt.items()})
     return v
 
 
@@ -135,7 +140,7 @@ def view(sims: int = 2000) -> dict:
         a = strength_weight(w)
         out = {}
         for t in teams:
-            s = np.mean([(cur or st[w])[t]] + [st[w - j][t] for j in range(1, SMOOTH) if w - j >= 1])
+            s = (cur or st[w])[t]
             pf = np.mean([pts[(k, t)] for k in range(1, w + 1)])
             pj = np.mean([proj.get((k, t), pts[(k, t)]) for k in range(1, w + 1)])  # no projection -> count as on-projection
             adj = pj + OVER_SHRINK * (pf - pj)
@@ -143,6 +148,26 @@ def view(sims: int = 2000) -> dict:
         return out
     hist = {w: power_at(w) for w in range(3, W)}
     hist[W] = power_at(W, st_now)
+    rk = lambda w: roster_now if w == W else w  # noqa: E731 - roster behind hist[w]
+    vals = {w: (Vnow if w == W else _values(inp, w + 1)) for w in range(2, W + 1)}
+    nm_all = dict(zip(inp.rosters["espn_id"].astype(int), inp.rosters["name"]))
+
+    def week_moves(t: int, w: int) -> List[dict]:
+        """Roster adds/drops, IR moves and players newly projected out behind hist[w] vs hist[w-1]."""
+        def ros(wk):
+            r = inp.rosters[(inp.rosters["week"] == wk) & (inp.rosters["team_id"] == t)]
+            return dict(zip(r["espn_id"].astype(int), r["lineup_slot"]))
+        a, b, V0, V1 = ros(rk(w - 1)), ros(rk(w)), vals[w - 1], vals[w]
+        mv = [("in", i, V1.get(i, 0.0)) for i in b.keys() - a.keys()] + [("out", i, V0.get(i, 0.0)) for i in a.keys() - b.keys()]
+        for i in a.keys() & b.keys():
+            if (a[i] == "IR") != (b[i] == "IR"):
+                mv.append(("ir" if b[i] == "IR" else "back", i, max(V0.get(i, 0.0), V1.get(i, 0.0))))
+            elif b[i] != "IR" and V1.get(i, 0.0) == 0 < V0.get(i, 0.0):
+                mv.append(("hurt", i, V0[i]))
+            elif b[i] != "IR" and V0.get(i, 0.0) == 0 < V1.get(i, 0.0):
+                mv.append(("back", i, V1[i]))
+        mv = [m for m in mv if m[2] >= 5]  # depth churn isn't a story
+        return [{"dir": k, "name": nm_all.get(i, str(i)), "v": round(v, 1)} for k, i, v in sorted(mv, key=lambda m: (m[0] not in ("in", "out"), -m[2]))[:4]]  # trades/adds first
     cur, prev = hist[W], hist.get(W - 1)
     tier = tiers({t: cur[t]["power"] for t in teams})
     rank = {t: k + 1 for k, t in enumerate(sorted(teams, key=lambda t: -cur[t]["power"]))}
@@ -226,7 +251,9 @@ def view(sims: int = 2000) -> dict:
             "trajectory": round(traj, 1) if traj is not None else None, "moves": moves,
             "odds": {"playoffs": o.get("playoffs"), "seed1": o.get("seed1"), "title": o.get("title"),
                      "reg_wins": o.get("reg_wins"), "title_per_pt": per_pt.get(t)},
-            "history": [{"week": w, "power": round(hist[w][t]["power"], 1)} for w in sorted(hist)],
+            "history": [{"week": w, "power": round(hist[w][t]["power"], 1), "strength": round(hist[w][t]["strength"], 1),
+                         "scoring": round(hist[w][t]["pf_adj"], 1), "weight": round(strength_weight(w), 2),
+                         "moves": week_moves(t, w) if w > 3 else []} for w in sorted(hist)],
         })
     out.sort(key=lambda z: z["rank"])
     return {"season": inp.season, "through_week": W, "roster_week": roster_now, "sims": sims,

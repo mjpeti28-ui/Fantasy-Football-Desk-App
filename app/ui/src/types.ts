@@ -379,7 +379,8 @@ export interface PwTeam {
   fragility: { share: number; player: string | null };
   trajectory: number | null; moves: { name: string; dir: "in" | "out"; v: number }[];
   odds: { playoffs: number | null; seed1: number | null; title: number | null; reg_wins: number | null; title_per_pt: number | null };
-  history: { week: number; power: number }[];
+  history: { week: number; power: number; strength: number; scoring: number; weight: number;
+    moves: { name: string; dir: "in" | "out" | "ir" | "back" | "hurt"; v: number }[] }[];
 }
 export interface PowerView {
   season: number; through_week: number; roster_week: number; sims: number; weight: number; over_shrink: number; tier_gap: number; good_trade: number;
