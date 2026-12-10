@@ -1,5 +1,5 @@
 import type { Accuracy, Player, PlayerFile as PF, TeamWeek } from "../../types";
-import { pBeats, phi } from "../../odds";
+import { pBeats, phi, qFor } from "../../odds";
 import type { MxCompare } from "../matchups/types";
 import { f1, lastName, pct } from "../../format";
 import { POS_VAR } from "../../components/bits";
@@ -13,7 +13,7 @@ const LET = ["A", "B", "C", "D"];
 const dead = (f: PF) => !!f.game?.bye || /^(OUT|INJURY_RESERVE|IR|SUSPENSION)$/i.test((f.owner?.injury ?? f.ledger?.status ?? "") || "");
 
 function qs(f: PF, q?: Record<string, number[]>): number[] | null {
-  const r = q?.[f.pos];
+  const r = qFor(q, f.pos, f.espn_week);
   if (!r || !f.espn_week || dead(f)) return null;
   return r.map((x) => x * f.espn_week!).sort((a, b) => a - b);
 }

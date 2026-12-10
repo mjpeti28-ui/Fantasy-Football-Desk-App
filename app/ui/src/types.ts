@@ -118,7 +118,7 @@ export interface Snapshot {
 }
 
 export interface LiveOdds { seed1: number; top2: number; playoffs: number; title: number; reg_pts: number; reg_wins?: number }
-export interface RosterRow { id: number; name: string; pos: Pos; est_ppg: number | null; avail: number | null; status: string; ir: boolean; headshot: string | null; team?: string | null }
+export interface RosterRow { id: number; name: string; pos: Pos; est_ppg: number | null; avail: number | null; status: string; ir: boolean; pending?: boolean; headshot: string | null; team?: string | null }
 export interface LeagueAnalysis {
   weeks: number[]; positions: Pos[]; reg_end: number; playoff_teams: number;
   seed_dist: Record<string, number[]>; week_pts: Record<string, number[]>;
@@ -379,7 +379,8 @@ export interface PwTeam {
   fragility: { share: number; player: string | null };
   trajectory: number | null; moves: { name: string; dir: "in" | "out"; v: number }[];
   odds: { playoffs: number | null; seed1: number | null; title: number | null; reg_wins: number | null; title_per_pt: number | null };
-  history: { week: number; power: number }[];
+  history: { week: number; power: number; strength: number; scoring: number; weight: number;
+    moves: { name: string; dir: "in" | "out" | "ir" | "back" | "hurt"; v: number }[] }[];
 }
 export interface PowerView {
   season: number; through_week: number; roster_week: number; sims: number; weight: number; over_shrink: number; tier_gap: number; good_trade: number;

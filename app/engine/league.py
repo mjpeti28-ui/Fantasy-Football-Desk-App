@@ -32,10 +32,15 @@ def _ctx():
         return _cache["ctx"]
 
 
+def _ratio_stamp() -> float:
+    """Ratio-file mtime: part of the saved-odds keys, so a refit spread recomputes the odds."""
+    return d.RATIOS.stat().st_mtime if d.RATIOS.exists() else 0.0
+
+
 def _ratios():
     if "ratios" not in _cache:
-        r = json.loads(d.RATIOS.read_text())
-        _cache["ratios"] = {k: np.asarray(v, float) for k, v in r.items()}
+        import season_sim as ss
+        _cache["ratios"] = ss.load_ratios(json.loads(d.RATIOS.read_text()))
     return _cache["ratios"]
 
 
@@ -77,7 +82,7 @@ def simulate_crn(out: Dict[int, Optional[int]], sims: int, extras: Optional[dict
     rng = np.random.default_rng(SEED)
     U_play = rng.random((sims, len(weeks), len(players)), dtype=np.float32)
     U_ratio = rng.random((sims, len(weeks), len(players)), dtype=np.float32)
-    rs_by_pos = {p: np.asarray(r) for p, r in ratios.items()}
+    pool = {i: ss.ratio_pool(ratios, pos[i], est[i]) for i in players}  # spread for his position and forecast level
 
     counts = {t: {"seed1": 0, "top2": 0, "playoffs": 0, "title": 0, "reg_pts": 0.0, "reg_wins": 0.0} for t in teams}
     # extras for the League analysis: rank distribution, mean points by week, starter points by
@@ -106,7 +111,7 @@ def simulate_crn(out: Dict[int, Optional[int]], sims: int, extras: Optional[dict
                     if reg:
                         stream_ct[tix[t], POS.index(pos[i])] += 1
                 else:
-                    r = rs_by_pos.get(pos[i])
+                    r = pool[i]
                     pts = est[i] * (float(r[int(ur[col[i]] * len(r))]) if r is not None and len(r) else 1.0)
                 if reg:
                     pos_pts[tix[t], POS.index(pos[i])] += pts
@@ -171,7 +176,7 @@ def base(sims: int = 2000) -> Dict[int, dict]:
         if key not in _cache:
             # Same draws (fixed seed) on the same inputs give the same answer, so a saved run with
             # this exact key is reused across app launches.
-            dk = ("league-base", "seed-by-record", sims, SEED, d.load().week, d.ages_key())
+            dk = ("league-base", "seed-by-record", sims, SEED, d.load().week, d.ages_key(), _ratio_stamp())
             hit = store.get(f"league_base_{sims}", dk)
             if hit is not None:
                 res, ex = hit[0]
@@ -221,7 +226,7 @@ def leverage(sims: int = 2000) -> Dict[int, float]:
     playoffs only, on the same draws. Locked-in teams land near 0 (clamped to LEVERAGE_FLOOR);
     bubble teams ~.2-.4, since their regular-season points buy a playoff spot."""
     b = base(sims)
-    dk = ("league-leverage", "seed-by-record", sims, SEED, LEVERAGE_BONUS, d.load().week, d.ages_key())
+    dk = ("league-leverage", "seed-by-record", sims, SEED, LEVERAGE_BONUS, d.load().week, d.ages_key(), _ratio_stamp())
     hit = store.get(f"league_leverage_{sims}", dk)
     if hit is not None:
         return {int(t): x for t, x in hit[0].items()}
@@ -245,6 +250,8 @@ def rosters() -> Dict[int, List[dict]]:
     ctx = _ctx()
     t = ctx.tbl
     nfl = _pro_team(d.load())
+    r_now = ctx.season.roster_at(ctx.week)
+    pending = set(r_now.loc[r_now["pending_trade"] == True, "espn_id"].astype(int)) if "pending_trade" in r_now else set()  # noqa: E712
     out = {}
     for team, ids in ctx.rosters.items():
         rows = []
@@ -254,7 +261,7 @@ def rosters() -> Dict[int, List[dict]]:
                          "est_ppg": round(float(r["est_ppg"]), 2) if r["est_ppg"] == r["est_ppg"] else None,
                          "avail": round(float(r["avail"]), 3) if r["avail"] == r["avail"] else None,
                          "status": str(r.get("status", "")), "ir": int(i) in ctx.ir_slot,
-                         "team": nfl.get(int(i)),
+                         "pending": int(i) in pending, "team": nfl.get(int(i)),
                          "headshot": headshot(int(i), str(r["position"]), nfl.get(int(i)))})
         rows.sort(key=lambda z: -(z["est_ppg"] or 0))
         out[int(team)] = rows

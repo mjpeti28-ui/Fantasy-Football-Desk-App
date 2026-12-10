@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { PowerView } from "../../types";
+import type { PowerView, PwTeam } from "../../types";
 import { f1, pct, signed, teamShort } from "../../format";
 import "./power.css";
 
@@ -89,6 +89,56 @@ function Trend({ pw, myId, oppId, onSelect }: Props) {
   );
 }
 
+/* 3 ─ why it moved: each week's change split into roster, scoring and the shifting weight (they sum exactly) */
+const MOVE_LABEL = { in: "+", out: "−", ir: "to IR: ", back: "back: ", hurt: "out: " } as const;
+export function powerSteps(t: PwTeam) {
+  return t.history.slice(1).map((h, i) => {
+    const q = t.history[i];
+    const roster = h.weight * (h.strength - q.strength), scoring = (1 - h.weight) * (h.scoring - q.scoring);
+    const weight = (h.weight - q.weight) * (q.strength - q.scoring);
+    return { week: h.week, d: h.power - q.power, roster, scoring, weight, moves: h.moves };
+  });
+}
+function Why({ t }: { t: PwTeam }) {
+  const steps = powerSteps(t);
+  const W = 520, H = 170, L = 34, R = 8, T = 10, B = 24;
+  const ext = Math.max(2, ...steps.flatMap((s) => [s.roster, s.scoring, s.weight].map(Math.abs)).map((v) => v * 1.6));
+  const bw = (W - L - R) / steps.length;
+  const y = (v: number) => T + ((ext - v) / (2 * ext)) * (H - T - B);
+  const parts = ["roster", "scoring", "weight"] as const;
+  return (
+    <>
+      <svg className="pw-why" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${t.name}: weekly Power change split into roster, scoring and weight`}>
+        {[-ext, 0, ext].map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className={v ? "grid" : "zero"} /><text x={L - 5} y={y(v) + 3} textAnchor="end" className="tk">{v ? signed(v) : 0}</text></g>)}
+        {steps.map((s, i) => {
+          let up = 0, dn = 0;
+          const x = L + i * bw + bw * 0.2, w = bw * 0.6;
+          return (
+            <g key={s.week}>
+              <title>{`Week ${s.week}: ${signed(s.d)} (roster ${signed(s.roster)}, scoring ${signed(s.scoring)}, weight ${signed(s.weight)})${s.moves.length ? " · " + s.moves.map((m) => MOVE_LABEL[m.dir] + m.name).join(", ") : ""}`}</title>
+              {parts.map((k) => {
+                const v = s[k]; const y0 = v >= 0 ? up : dn; const y1 = y0 + v;
+                if (v >= 0) up = y1; else dn = y1;
+                return <rect key={k} x={x} width={w} y={y(Math.max(y0, y1))} height={Math.abs(y(y0) - y(y1))} className={`seg ${k}`} />;
+              })}
+              <circle cx={x + w / 2} cy={y(s.d)} r={2.4} className="net" />
+              <text x={x + w / 2} y={H - 6} textAnchor="middle" className="tk">{s.week}</text>
+            </g>
+          );
+        })}
+      </svg>
+      <p className="pw-key"><i className="seg roster" />roster <i className="seg scoring" />scoring <i className="seg weight" />weight shift <i className="net" />net change</p>
+      <ul className="pw-steps">
+        {[...steps].reverse().filter((s) => Math.abs(s.d) >= 1 || s.moves.length).slice(0, 6).map((s) => (
+          <li key={s.week}><b className={`num ${s.d >= 0 ? "above" : "below"}`}>Wk {s.week} {signed(s.d)}</b>
+            <span className="num dim"> roster {signed(s.roster)}, scoring {signed(s.scoring)}{Math.abs(s.weight) >= 0.1 ? `, weight ${signed(s.weight)}` : ""}</span>
+            {s.moves.length ? <span>{" · "}{s.moves.map((m) => `${MOVE_LABEL[m.dir]}${m.name}`).join(", ")}</span> : null}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 /* a diverging mini-bar: base (grey) + delta (green/red), drawn on one shared scale */
 function Parts({ base, delta, max, unit }: { base: number; delta: number; max: number; unit: string }) {
   const W = 84, s = W / max;
@@ -105,6 +155,8 @@ function Parts({ base, delta, max, unit }: { base: number; delta: number; max: n
 export function Power(p: Props) {
   const { pw, myId, oppId, onSelect } = p;
   const me = pw.teams.find((t) => t.id === myId)!;
+  const [focus, setFocus] = useState(myId);
+  const ft = pw.teams.find((t) => t.id === focus) ?? me;
   const above = pw.teams.filter((t) => t.rank === me.rank - 1)[0];
   const below = pw.teams.filter((t) => t.rank === me.rank + 1)[0];
   const maxW = Math.max(...pw.teams.map((t) => Math.max(t.ledger.wins, t.ledger.allplay_wins)), 1);
@@ -128,7 +180,7 @@ export function Power(p: Props) {
           <p className="take">{take}</p>
         </div>
         <p className="pw-def" title={n.power}>
-          Power Score = expected points per week from here on: {Math.round(pw.weight * 100)}% roster strength (best lineup on ESPN's projections, 3-week average) + {Math.round((1 - pw.weight) * 100)}% points per game so far (starters' projected points plus {Math.round(pw.over_shrink * 100)}% of the over/under). {n.power.replace(/^Expected points per week from here on\. /, "")}
+          Power Score = expected points per week from here on: {Math.round(pw.weight * 100)}% roster strength (best lineup on the current roster, each player at his last 3 projections averaged) + {Math.round((1 - pw.weight) * 100)}% points per game so far (starters' projected points plus {Math.round(pw.over_shrink * 100)}% of the over/under). {n.power.replace(/^Expected points per week from here on\. /, "")}
         </p>
       </header>
 
@@ -143,7 +195,7 @@ export function Power(p: Props) {
           <thead><tr>
             <th className="r">#</th><th className="l">Team</th><th className="r" title={n.power}>Power</th>
             <th className="r" title="Rank change since last week, and whether the roster or the scoring moved it">Δ</th>
-            <th className="r" title="Best-lineup projection, 3-week average">Roster</th><th className="r">Pts/g</th>
+            <th className="r" title="Best lineup on the current roster, each player at his last 3 projections averaged">Roster</th><th className="r">Pts/g</th>
             <th className="r" title={n.pairwise}>You ahead</th>
             <th className="r" title={n.trades}>Gap · trades</th>
             <th className="r">Playoffs</th>
@@ -174,12 +226,20 @@ export function Power(p: Props) {
         </table>
       </div>
 
-      <div className="pw-row">
+      <div className="pw-row even">
         <div className="pw-card">
           <h4>Power by week</h4>
-          <Trend {...p} />
-          <p className="pw-note">Each week's score uses only what was known then. Hover a line to pick it out. {n.trajectory}</p>
+          <Trend {...p} onSelect={(id) => { setFocus(id); onSelect(id); }} />
+          <p className="pw-note">Each week's score uses only what was known then. Hover a line to pick it out; click it to see why it moved.</p>
         </div>
+        <div className="pw-card">
+          <h4>Why it moved <small>{ft.name}, change by week</small></h4>
+          <Why t={ft} />
+          <p className="pw-note">Roster = {Math.round(pw.weight * 100)}% of the change in best-lineup projection; scoring = the rest times the change in points per game (projection plus {Math.round(pw.over_shrink * 100)}% of the over/under); weight shift = early weeks lean on the roster more, so the mix itself moves the score.</p>
+        </div>
+      </div>
+
+      <div className="pw-row single">
         <div className="pw-card">
           <h4>Luck ledger</h4>
           <div className="ledger-wrap"><table className="ledger">

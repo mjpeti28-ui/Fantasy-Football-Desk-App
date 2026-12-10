@@ -382,8 +382,10 @@ def short_name(name: str) -> str:
 
 # ---------------------------------------------------------------- the model
 def _q_sampler(ratio_q: Dict[str, List[float]], rng: np.random.Generator):
-    def draw(pos: str, n: int) -> np.ndarray:
-        q = np.asarray(ratio_q.get(pos) or ratio_q.get("WR"), dtype=float)
+    from .views import q_for
+
+    def draw(pos: str, n: int, proj: Optional[float] = None) -> np.ndarray:
+        q = np.asarray(q_for(ratio_q, pos, proj) or ratio_q.get("WR"), dtype=float)
         u = rng.random(n) * (len(q) - 1)
         lo = np.floor(u).astype(int)
         return q[lo] + (q[np.minimum(lo + 1, len(q) - 1)] - q[lo]) * (u - lo)
@@ -399,7 +401,7 @@ def final_draws(p: dict, draw, n: int) -> np.ndarray:
         return np.full(n, pts)
     if st == "post":
         return np.full(n, pts)
-    q = draw(p["pos"], n)
+    q = draw(p["pos"], n, proj)
     if st == "pre":
         return proj * q
     r = max(0.0, 1.0 - float(p.get("elapsed") or 0))

@@ -65,7 +65,8 @@ def _range(inp: d.Inputs, pos: str, center: Optional[float]) -> Optional[List[fl
     """80% range for a single week: ESPN's number times the empirical actual/forecast ratio
     spread for the position (2021-25, weeks 3-14; QB/RB/WR/TE measured against ESPN's number,
     tools/ratio_dist_espn.py; K/DST still against our forecast)."""
-    r = inp.ratios.get(pos)
+    import season_sim as ss
+    r = ss.ratio_pool(inp.ratios, pos, center) if center else None
     if center is None or r is None or len(r) == 0 or center <= 0:
         return None
     lo, hi = np.quantile(r, [0.1, 0.9])
@@ -265,6 +266,31 @@ def power_table(inp: d.Inputs) -> dict:
 
 def ratio_quantiles(inp: d.Inputs, n: int = 50) -> Dict[str, List[float]]:
     """Per-position quantiles of actual / forecast points (2021-25, weeks 3-14). The UI scales
-    them by a player's projection to compare two players' weekly outcomes."""
+    them by a player's projection to compare two players' weekly outcomes.
+    "POS" = all forecast levels pooled (old shape); "POS|edges" = forecast cut points and "POS|k" = the
+    quantiles for forecast bucket k. Use q_for (here) / qFor (odds.ts): the spread shrinks as the
+    projection grows, so pooling gave starters a backup's volatility."""
     qs = np.linspace(0.01, 0.99, n)
-    return {pos: [round(float(x), 4) for x in np.quantile(r, qs)] for pos, r in inp.ratios.items() if len(r)}
+    out: Dict[str, List[float]] = {}
+    for pos, r in inp.ratios.items():
+        b = r["buckets"] if isinstance(r, dict) else [np.asarray(r)]
+        allr = np.concatenate([np.asarray(x) for x in b if len(x)]) if b else np.array([])
+        if not len(allr):
+            continue
+        out[pos] = [round(float(x), 4) for x in np.quantile(allr, qs)]
+        if isinstance(r, dict) and len(b) > 1:
+            out[f"{pos}|edges"] = [float(x) for x in r["edges"]]
+            for k, x in enumerate(b):
+                out[f"{pos}|{k}"] = [round(float(y), 4) for y in np.quantile(x, qs)]
+    return out
+
+
+def q_for(rq: Dict[str, List[float]], pos: str, proj: Optional[float]) -> Optional[List[float]]:
+    """The ratio quantiles for a player at ``pos`` projected ``proj`` (pooled when unbucketed)."""
+    e = rq.get(f"{pos}|edges")
+    if e and proj:
+        k = int(np.clip(np.searchsorted(e, proj, side="right") - 1, 0, len(e) - 2))
+        q = rq.get(f"{pos}|{k}")
+        if q:
+            return q
+    return rq.get(pos)

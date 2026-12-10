@@ -8,7 +8,8 @@ can't tell you how much a move changes your *championship* odds; this can.
 Model:
 - Each player-week: plays with his availability (valuation.player_table); if he
   plays, points = forecast ppg x a ratio drawn from the empirical distribution of
-  actual/forecast for his position (fit on past seasons). Boom/bust is barely a
+  actual/forecast for his position *and forecast level* (quintiles, fit on past seasons;
+  see bucketize: pooling all levels doubled starters' spread). Boom/bust is barely a
   repeatable player trait (CV repeat corr ~0.1-0.3 within position), so one
   distribution per position.
 - Each team starts its best lineup *by expectation* among players available that
@@ -64,9 +65,57 @@ def seed_order(teams, wins: Dict[int, float], points: Dict[int, float]) -> List[
     return sorted(teams, key=lambda t: (-wins.get(t, 0.0), -points[t]))
 
 
-def fit_ratio_dist(seasons: List[int], params_for, weeks=range(3, 15)) -> Dict[str, np.ndarray]:
-    """actual / forecast ppg for players who played, by position (forecast made that week)."""
-    out: Dict[str, list] = {p: [] for p in POS_ORDER}
+BUCKET_QS = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
+
+
+def bucketize(pairs: Dict[str, list]) -> Dict[str, dict]:
+    """{pos: [(forecast, ratio), ...]} -> {pos: {"edges": forecast cut points, "buckets": sorted ratios per
+    forecast quintile}}. The spread of actual/forecast shrinks as the forecast grows (2021-25: ratio SD ~.9 for
+    the bottom fifth of WRs, ~.55 for the top fifth), so one pooled spread per position gave starters a
+    backup's volatility and team weekly SDs of ~40 points against ~23 in reality."""
+    out = {}
+    for p, xs in pairs.items():
+        if not xs:
+            continue
+        e = np.array([a for a, _ in xs], float)
+        r = np.array([b for _, b in xs], float)
+        edges = np.unique(np.quantile(e, BUCKET_QS))
+        k = np.clip(np.searchsorted(edges, e, side="right") - 1, 0, max(len(edges) - 2, 0))
+        out[p] = {"edges": [round(float(x), 3) for x in edges],
+                  "buckets": [np.sort(r[k == j]) for j in range(max(len(edges) - 1, 1))]}
+    return out
+
+
+def load_ratios(raw: dict) -> Dict[str, dict]:
+    """Normalize a ratio file: the old format (one flat list per position) becomes a single bucket."""
+    out = {}
+    for p, x in raw.items():
+        if isinstance(x, dict):
+            out[p] = {"edges": list(x["edges"]), "buckets": [np.sort(np.asarray(b, float)) for b in x["buckets"]]}
+        elif x is not None and len(x):
+            out[p] = {"edges": [-np.inf, np.inf], "buckets": [np.sort(np.asarray(x, float))]}
+    return out
+
+
+def ratio_pool(ratios: Dict[str, dict], pos: str, forecast: float) -> Optional[np.ndarray]:
+    """Sorted actual/forecast ratios for players forecast near ``forecast`` at ``pos`` (None if unknown)."""
+    r = ratios.get(pos)
+    if r is None:
+        return None
+    if not isinstance(r, dict):  # a bare array (old callers, tests)
+        return np.asarray(r, float)
+    b = r["buckets"]
+    j = int(np.clip(np.searchsorted(r["edges"], forecast, side="right") - 1, 0, len(b) - 1))
+    return b[j]
+
+
+def dump_ratios(ratios: Dict[str, dict]) -> dict:
+    return {p: {"edges": r["edges"], "buckets": [[round(float(x), 4) for x in b] for b in r["buckets"]]} for p, r in ratios.items()}
+
+
+def fit_ratio_dist(seasons: List[int], params_for, weeks=range(3, 15)) -> Dict[str, dict]:
+    """actual / forecast ppg for players who played, by position and forecast level (forecast made that week)."""
+    pairs: Dict[str, list] = {p: [] for p in POS_ORDER}
     for yr in seasons:
         s = v.load_season(yr)
         p = params_for(yr)
@@ -77,8 +126,8 @@ def fit_ratio_dist(seasons: List[int], params_for, weeks=range(3, 15)) -> Dict[s
             j = t.join(a.rename("actual"), how="inner")
             j = j[j["est_ppg"] > 2]
             for pos, g in j.groupby("position"):
-                out[pos].extend((g["actual"] / g["est_ppg"]).clip(lower=0, upper=6).tolist())
-    return {p: np.array(x) for p, x in out.items() if x}
+                pairs[pos].extend(zip(g["est_ppg"], (g["actual"] / g["est_ppg"]).clip(lower=0, upper=6)))
+    return bucketize(pairs)
 
 
 def _lineup(avail_ids: List[int], pos: Dict[int, str], exp: Dict[int, float], slots) -> List[int]:
@@ -125,14 +174,16 @@ def simulate(
     ids_all = [i for ids in rosters.values() for i in ids]
     lsd = {i: float(tbl.at[i, "level_sd"]) if levels and "level_sd" in tbl.columns and pd.notna(tbl.at[i, "level_sd"]) else 0.0
            for i in ids_all}
-    rvar = {p: float(np.var(r)) if r is not None and len(r) else 0.0 for p, r in ratios.items()}
-    rmean = {p: float(np.mean(r)) if r is not None and len(r) else 1.0 for p, r in ratios.items()}
-    shrink = {i: (np.sqrt(max(0.0, 1 - lsd[i] ** 2 / rvar[pos[i]])) if rvar.get(pos[i], 0) > 0 else 1.0) for i in ids_all}
+    ratios = {p: (r if isinstance(r, dict) else load_ratios({p: r})[p]) for p, r in ratios.items() if r is not None and len(r)}
+    pool = {i: ratio_pool(ratios, pos[i], est[i]) for i in ids_all}
+    rvar = {i: float(np.var(pool[i])) if pool[i] is not None and len(pool[i]) else 0.0 for i in ids_all}
+    rmean = {i: float(np.mean(pool[i])) if pool[i] is not None and len(pool[i]) else 1.0 for i in ids_all}
+    shrink = {i: (np.sqrt(max(0.0, 1 - lsd[i] ** 2 / rvar[i])) if rvar[i] > 0 else 1.0) for i in ids_all}
     level = {i: 1.0 for i in ids_all}
 
     def draw_levels():
         for i in ids_all:
-            sd = min(lsd[i], np.sqrt(rvar.get(pos[i], 0.0)))
+            sd = min(lsd[i], np.sqrt(rvar[i]))
             if sd > 0:
                 s2 = np.log1p(sd ** 2)
                 level[i] = float(np.exp(-s2 / 2 + np.sqrt(s2) * rng.standard_normal()))
@@ -145,10 +196,10 @@ def simulate(
             if i < 0:
                 tot += est[i]
             else:
-                rs = ratios.get(pos[i])
+                rs = pool[i]
                 r = rs[rng.integers(len(rs))] if rs is not None and len(rs) else 1.0
                 if levels:
-                    m = rmean.get(pos[i], 1.0)
+                    m = rmean[i]
                     r = level[i] * (m + (r - m) * shrink[i])
                 tot += est[i] * r
         return tot

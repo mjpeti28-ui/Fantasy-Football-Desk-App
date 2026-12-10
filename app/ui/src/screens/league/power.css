@@ -89,3 +89,17 @@
 .power .cx .fl { font-size: 12px; color: var(--l-ink2); }
 .power .cx em { font-style: normal; font-weight: 600; color: var(--l-ink); }
 .power .cx em.above { color: var(--above); } .power .cx em.below { color: var(--below); }
+.pw-why { width: 100%; height: auto; display: block; }
+.pw-why .grid { stroke: var(--l-rule); } .pw-why .zero { stroke: var(--l-ink2); }
+.pw-why .tk { fill: var(--l-ink2); font: 500 11px var(--content); }
+.power .seg.roster { fill: var(--you); background: var(--you); }
+.power .seg.scoring { fill: var(--l-ink2); background: var(--l-ink2); }
+.power .seg.weight { fill: var(--l-rule); background: var(--l-rule); }
+.pw-why .net, .pw-key .net { fill: var(--l-ink); background: var(--l-ink); }
+.pw-key { display: flex; gap: 12px; align-items: center; margin: 4px 0; font: 500 11px var(--content); color: var(--l-ink2); }
+.pw-key i { display: inline-block; width: 10px; height: 10px; margin-right: -8px; }
+.pw-key i.net { border-radius: 50%; width: 6px; height: 6px; }
+.pw-steps { list-style: none; margin: 6px 0 0; padding: 0; font: 500 12px var(--content); }
+.pw-steps li { padding: 2px 0; }
+@media (min-width: 1251px) { .power .pw-row.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.power .pw-row.single { grid-template-columns: minmax(0, 1fr); margin-top: 14px; }
