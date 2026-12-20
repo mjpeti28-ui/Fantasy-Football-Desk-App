@@ -148,6 +148,12 @@ def _opponent(inp: d.Inputs, team_id: int, week: int) -> Optional[int]:
         a, h = " ".join(str(g["AwayTeam"]).split()), " ".join(str(g["HomeTeam"]).split())
         if me in (a, h):
             return names.get(h if a == me else a)
+    # schedule.csv is regular season only; playoff games come from espn_history's playoff_matchups.csv
+    po = d.ACTUALS / str(inp.season) / "playoff_matchups.csv"
+    if po.exists():
+        for _, g in pd.read_csv(po).query("week == @week").iterrows():
+            if team_id in (int(g["home_id"]), int(g["away_id"])):
+                return int(g["away_id"] if int(g["home_id"]) == team_id else g["home_id"])
     return None
 
 
