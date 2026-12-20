@@ -204,6 +204,16 @@ def fetch_matchups(season: int) -> pd.DataFrame:
     return pd.DataFrame(rows).sort_values(["week", "home_id"])
 
 
+def fetch_playoff_matchups(season: int) -> pd.DataFrame:
+    """Playoff and consolation games ESPN has set so far (both teams known): week, home_id, away_id, tier."""
+    p = _client(season).fetch_endpoint(view=["mMatchupScore"])
+    rows = [{"week": m["matchupPeriodId"], "home_id": m["home"]["teamId"], "away_id": m["away"]["teamId"],
+             "tier": m.get("playoffTierType")}
+            for m in p.get("schedule", [])
+            if m.get("playoffTierType") not in (None, "NONE") and m.get("home") and m.get("away")]
+    return pd.DataFrame(rows, columns=["week", "home_id", "away_id", "tier"]).sort_values(["week", "home_id"])
+
+
 def build_season(season: int, last_week: int = 17) -> None:
     d = out_dir(season)
     fetch_players(season).to_csv(d / "players_weekly.csv", index=False)
@@ -211,6 +221,7 @@ def build_season(season: int, last_week: int = 17) -> None:
     for name in ("rosters_by_week", "team_weekly", "trades", "draft", "byes"):
         lg[name].to_csv(d / f"{name}.csv", index=False)
     fetch_matchups(season).to_csv(d / "matchups.csv", index=False)
+    fetch_playoff_matchups(season).to_csv(d / "playoff_matchups.csv", index=False)
     (d / "settings.json").write_text(json.dumps(lg["settings"], indent=2))
 
 
