@@ -160,7 +160,8 @@ def simulate(
     reg_end = s.reg_weeks
     n_playoff = int(s.settings.get("playoff_teams", 8))
     tw = s.team_weekly
-    so_far = {t: float(tw[(tw["team_id"] == t) & (tw["week"] < week)]["points"].sum()) for t in teams}
+    so_far = {t: float(tw[(tw["team_id"] == t) & (tw["week"] < week) & (tw["week"] <= reg_end)]["points"].sum()) for t in teams}
+    played = {(int(r.team_id), int(r.week)): float(r.points) for r in tw[tw["week"] < week].itertuples()}
     w0, games = wins_so_far(s, week, teams), reg_matchups(s, week)
 
     pos = {i: tbl.at[i, "position"] for ids in rosters.values() for i in ids}
@@ -230,6 +231,8 @@ def simulate(
         # bracket (seed index 0-based): (0,7),(3,4) | (1,6),(2,5)
         pw = reg_end + 1
         def game(a, b, w):
+            if w < week:  # playoff round already played: the real result
+                return a if played[(a, w)] >= played[(b, w)] else b
             return a if week_score(a, w) >= week_score(b, w) else b
         if len(seeds) >= 8:
             a = game(game(seeds[0], seeds[7], pw), game(seeds[3], seeds[4], pw), pw + 1)

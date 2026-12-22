@@ -62,7 +62,8 @@ def simulate_crn(out: Dict[int, Optional[int]], sims: int, extras: Optional[dict
     reg_end, last = s.reg_weeks, v.FANTASY_LAST_WEEK
     n_playoff = int(s.settings.get("playoff_teams", 8))
     tw = s.team_weekly
-    so_far = {t: float(tw[(tw["team_id"] == t) & (tw["week"] < week)]["points"].sum()) for t in teams}
+    so_far = {t: float(tw[(tw["team_id"] == t) & (tw["week"] < week) & (tw["week"] <= reg_end)]["points"].sum()) for t in teams}
+    played = {(int(r.team_id), int(r.week)): float(r.points) for r in tw[tw["week"] < week].itertuples()}
     w0, games = ss.wins_so_far(s, week, teams), ss.reg_matchups(s, week)
     pos = {i: tbl.at[i, "position"] for ids in list(rosters.values()) + list(base_rosters.values()) for i in ids}
     est = {i: float(tbl.at[i, "est_ppg"]) for ids in list(rosters.values()) + list(base_rosters.values()) for i in ids}
@@ -98,6 +99,8 @@ def simulate_crn(out: Dict[int, Optional[int]], sims: int, extras: Optional[dict
         memo: dict = {}
 
         def score(t: int, w: int) -> float:
+            if w < week:  # playoff round already played: the real score
+                return played[(t, w)]
             if (t, w) in memo:
                 return memo[(t, w)]
             wi = w - week
